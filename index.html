@@ -56,6 +56,10 @@ main{max-width:620px;margin:0 auto;padding:16px 14px 120px}
 .handle{font-weight:500;font-size:clamp(24px,6vw,34px);line-height:1.1;margin:8px 0 2px;overflow-wrap:anywhere}
 .handle a{color:inherit;text-decoration:none;border-bottom:2px solid var(--acc)}
 .note{font-size:13px;color:var(--mute)}
+.rv{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:6px;white-space:nowrap;color:#000}.rv.ok{background:#3ddc84}.rv.pe{background:#ffd23f}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:6px;vertical-align:-1px}.dot.g,#score b.g{color:#3ddc84}.dot.g{background:#3ddc84}.dot.y{background:#ffd23f}#score b.y{color:#ffd23f}
+.lf{margin:0 0 10px}.cardfoot{display:flex;justify-content:flex-end;margin-top:10px}
+.delb{min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--mute);font-size:12px;cursor:pointer}.delb.sure{border-color:var(--pink);background:var(--pink);color:#000}.delb:hover{border-color:var(--pink);color:var(--pink)}
 .chip{display:inline-block;font-size:12px;font-weight:500;padding:3px 10px;border-radius:999px;background:var(--card2);border:1px solid var(--line);color:var(--soft);white-space:nowrap}
 .chip.v{background:var(--acc);border-color:var(--acc);color:#000}.chip.h{background:var(--cyan);border-color:var(--cyan);color:#000}.chip.ok{background:var(--cyan);border-color:var(--cyan);color:#000}.chip.p{background:var(--pink);border-color:var(--pink);color:#000}
 .facts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:14px 0}.facts>div{grid-column:span 2}.facts>div:nth-child(n+4){grid-column:span 3}
@@ -169,7 +173,7 @@ const ls={get(){try{return JSON.parse(localStorage.getItem(LK)||'null')}catch(e)
 const prefs=(()=>{try{return JSON.parse(localStorage.getItem(LK+'_p')||'{}')}catch(e){return {}}})();
 const savePrefs=()=>{try{localStorage.setItem(LK+'_p',JSON.stringify(prefs))}catch(e){}};
 
-let S={clientes:{},ideas:{}},mode='cargando',db=null,tab=prefs.tab||'mazo',team=prefs.team||'all',me=prefs.me||'',later=[],focusId=null,q='',undoBuf=null,rescate=false,editId=null,editField=null;
+let S={clientes:{},ideas:{}},mode='cargando',db=null,tab=prefs.tab||'mazo',team=prefs.team||'all',me=prefs.me||'',later=[],focusId=null,q='',undoBuf=null,rescate=false,editId=null,editField=null,lf='todos',verBorr=false;
 const loadLocal=()=>{const l=ls.get();const src=l||SEED;S={clientes:{},ideas:{}};(Array.isArray(src.clientes)?src.clientes:Object.values(src.clientes)).forEach(c=>S.clientes[c.id]=c);(Array.isArray(src.ideas)?src.ideas:Object.values(src.ideas)).forEach(i=>S.ideas[i.id]=i)};
 loadLocal();
 
@@ -180,11 +184,16 @@ function persist(kind,obj){
 }
 const missing=c=>[!c.ig&&'@ de Instagram',!c.plan&&'Plan',(c.monto===''||c.monto==null)&&'Monto (USD)',!ESTADOS.includes(c.estado)&&'Estado',!c.vendedor&&'Vendedor'].filter(Boolean);
 const alerta=c=>c.estado==='Caído'?'':!c.fechaProx?'SIN FECHA':c.fechaProx<today()?'VENCIDA':c.fechaProx===today()?'HOY':'';
+const weekStart=()=>{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7));return iso(d)};
+const lastWork=c=>{const t=today();const a=c.mod?c.mod.t.slice(0,10):'',b=c.ultContacto&&c.ultContacto<=t?c.ultContacto:'';return a>b?a:b};
+const revisada=c=>lastWork(c)>=weekStart();
+const dueAgain=c=>!!c.fechaProx&&c.fechaProx<=today()&&c.fechaProx>lastWork(c);
+const badge=c=>revisada(c)?`<span class="rv ok">Revisado ${dmy(lastWork(c)).slice(0,5)}</span>`:`<span class="rv pe">Pendiente</span>`;
 const inTeam=c=>team==='all'||c.equipo===team||(team==='none'&&!c.equipo);
-const list=()=>Object.values(S.clientes).filter(inTeam);
+const list=()=>Object.values(S.clientes).filter(c=>!c.borrado&&inTeam(c));
 function deck(){
   const t=today();
-  let d=list().filter(c=>(rescate?c.estado==='Caído':c.estado!=='Caído')&&c.ultContacto!==t&&(rescate||missing(c).length||!c.fechaProx||c.fechaProx<=t));
+  let d=list().filter(c=>(rescate?c.estado==='Caído':c.estado!=='Caído')&&(!revisada(c)||dueAgain(c)||missing(c).length)&&(rescate||missing(c).length||!c.fechaProx||c.fechaProx<=t));
   d.sort((a,b)=>(missing(b).length>0)-(missing(a).length>0)||(+(b.monto)||0)-(+(a.monto)||0));
   d.sort((a,b)=>later.indexOf(a.id)-later.indexOf(b.id));
   if(focusId){const i=d.findIndex(c=>c.id===focusId);if(i>0)d.unshift(d.splice(i,1)[0])}
@@ -198,10 +207,10 @@ function renderHead(){
   if(Object.values(S.clientes).some(c=>!c.equipo))tb.push(['none','Sin equipo']);
   $('#teams').innerHTML=tb.map(([k,n])=>`<button data-k="${k}" aria-pressed="${team===k}">${esc(n)}</button>`).join('');
   const L=list(),t=today();
-  const hechos=L.filter(c=>c.ultContacto===t).length,pend=deck().length;
+  const act=L.filter(c=>c.estado!=='Caído'),hechos=act.filter(revisada).length,pend=deck().length,pendSem=act.length-hechos;
   const usd=L.filter(c=>c.estado!=='Caído').reduce((s,c)=>s+(+c.monto||0),0);
   const falta=L.filter(c=>c.estado!=='Caído'&&missing(c).length).length;
-  $('#score').innerHTML=`<div><b>${rescate?pend:deck().length}</b>${rescate?'caídos para rescatar':'para trabajar hoy'}</div><div><b>${hechos}</b>trabajados hoy</div><div><b>${falta}</b>con datos faltantes</div><div><b>${usd.toLocaleString('es-AR')}</b>USD en juego</div>`;
+  $('#score').innerHTML=`<div><b>${rescate?pend:deck().length}</b>${rescate?'caídos para rescatar':'para trabajar hoy'}</div><div><b class="g">${hechos}</b>revisados esta semana</div><div><b class="y">${pendSem}</b>pendientes esta semana</div><div><b>${falta}</b>con datos faltantes</div><div><b>${usd.toLocaleString('es-AR')}</b>USD en juego</div>`;
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.t===tab));
   $('#actions').style.display=tab==='mazo'?'flex':'none';
 }
@@ -234,7 +243,7 @@ function ficha(c){
    </div><div class="row"><button class="btn" id="fSave">Guardar y desbloquear</button></div></div>`:'';
   return `<article class="ficha" id="ficha" data-id="${c.id}" tabindex="-1">
    <span class="stamp y">SIGUE</span><span class="stamp n">NO SIGUE</span><span class="stamp i">PROPUESTA</span>
-   <div class="who"><span>${esc(tm?tm.n:'Sin equipo')} · <b>${esc(FULL[c.vendedor]||c.vendedor||'sin vendedor')}</b></span><span>${a?`<span class="chip ${a==='VENCIDA'?'v':a==='HOY'?'h':''}">${a}</span>`:''}</span></div>
+   <div class="who"><span>${esc(tm?tm.n:'Sin equipo')} · <b>${esc(FULL[c.vendedor]||c.vendedor||'sin vendedor')}</b></span><span>${badge(c)} ${a?`<span class="chip ${a==='VENCIDA'?'v':a==='HOY'?'h':''}">${a}</span>`:''}</span></div>
    <div class="handle">${c.ig?`<a href="https://www.instagram.com/${encodeURIComponent(c.ig)}/" target="_blank" rel="noopener">@${esc(c.ig)}</a>`:esc(c.nombre||'sin nombre')}</div>
    ${c.igNota?`<div class="note">${esc(c.igNota)}</div>`:''}
    ${missForm}
@@ -251,6 +260,7 @@ function ficha(c){
    :`<div class="next" data-next role="button" tabindex="0" aria-label="Editar próxima acción"><div class="lab">Próxima acción ${c.fechaProx?'· '+dmy(c.fechaProx):'· sin fecha'}</div>${esc(c.prox||'Sin próxima acción cargada')}</div>
    <p class="obs" data-next role="button" tabindex="0" aria-label="Editar observación"><span class="note">Observación:</span> ${c.obs?esc(c.obs):'<span class="note">tocá para agregar</span>'}</p>`}
    <p class="mod">${c.mod?'Última modificación: '+esc(dmy(c.mod.t.slice(0,10))+' '+c.mod.t.slice(11,16))+' · '+esc(FULL[c.mod.quien]||c.mod.quien):'Sin cambios desde la planilla'}</p>
+   <div class="cardfoot"><button class="delb" data-del="${c.id}">Eliminar cliente</button></div>
    ${(c.otros||[]).map(o=>`<p class="obs"><span class="chip h">Duplicado unificado</span> ${esc(o)}</p>`).join('')}
    ${c.hist&&c.hist.length?`<div class="hist">${c.hist.slice(-3).reverse().map(h=>`<p>${dmy(h.f)} · ${esc(h.quien)}: ${esc(h.txt)}</p>`).join('')}</div>`:''}
   </article>`;
@@ -408,22 +418,29 @@ function openNew(){
 }
 $('#addBtn').onclick=openNew;
 function doChange(prev,next,msg,keep){next.mod={t:stamp(),quien:me||'?'};undoBuf=prev;persist('clientes',next);focusId=keep?next.id:null;later=later.filter(x=>x!==prev.id);render();toast(msg,true)}
+function delCliente(id){const c=S.clientes[id];if(!c)return;
+  undoBuf=c;persist('clientes',{...c,borrado:{t:stamp(),quien:me||'?'},hist:[...(c.hist||[]),{f:today(),quien:me||'?',txt:'eliminó el cliente'}].slice(-30)});
+  focusId=null;editId=null;editField=null;render();toast('Cliente eliminado',true)}
+function restCliente(id){const c=S.clientes[id];if(!c)return;const n={...c,hist:[...(c.hist||[]),{f:today(),quien:me||'?',txt:'recuperó el cliente'}].slice(-30)};delete n.borrado;persist('clientes',n);render();toast('Cliente recuperado')}
 let tT;function toast(t,u){$('#toastT').textContent=t;$('#undo').style.display=u?'':'none';$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>$('#toast').classList.remove('on'),4500)}
 $('#undo').onclick=()=>{if(undoBuf){persist('clientes',undoBuf);focusId=undoBuf.id;undoBuf=null;render()}$('#toast').classList.remove('on')};
 
 function renderLista(){
   const t=q.toLowerCase();
-  const L=list().filter(c=>!t||[c.ig,c.nombre,c.vendedor,c.plan,c.estado,c.prox,c.obs].join(' ').toLowerCase().includes(t))
-    .sort((a,b)=>ESTADOS.indexOf(a.estado)-ESTADOS.indexOf(b.estado)||(+b.monto||0)-(+a.monto||0));
+  const base=verBorr?Object.values(S.clientes).filter(c=>c.borrado&&inTeam(c)):list();
+  const nP=list().filter(c=>!revisada(c)).length,nR=list().length-nP,nB=Object.values(S.clientes).filter(c=>c.borrado&&inTeam(c)).length;
+  const L=base.filter(c=>verBorr||lf==='todos'||(lf==='pend'?!revisada(c):revisada(c))).filter(c=>!t||[c.ig,c.nombre,c.vendedor,c.plan,c.estado,c.prox,c.obs].join(' ').toLowerCase().includes(t))
+    .sort((a,b)=>revisada(a)-revisada(b)||ESTADOS.indexOf(a.estado)-ESTADOS.indexOf(b.estado)||(+b.monto||0)-(+a.monto||0));
   $('#main').classList.add('wide');
   $('#main').innerHTML=`<div class="tools"><input id="q" type="search" placeholder="Buscar cliente, vendedor, plan…" value="${esc(q)}"><button class="btn ghost" id="cp">Copiar para Excel</button></div>
+  <div class="opts lf"><button data-lf="todos" aria-pressed="${!verBorr&&lf==='todos'}">Todos (${nP+nR})</button><button data-lf="pend" aria-pressed="${!verBorr&&lf==='pend'}"><span class="dot y"></span>Pendientes (${nP})</button><button data-lf="rev" aria-pressed="${!verBorr&&lf==='rev'}"><span class="dot g"></span>Revisados (${nR})</button>${nB?`<button id="verBorr" aria-pressed="${verBorr}">Eliminados (${nB})</button>`:''}</div>
   <p class="note">"Copiar para Excel" copia las columnas A a K de la pestaña Hyenas (sin Alerta, que es fórmula). Pegalo en A2.</p>
-  <table class="stack"><thead><tr><th>Cliente</th><th>Vendedor</th><th>Estado</th><th>Monto</th><th>Próxima acción</th><th>Fecha</th><th>Alerta</th><th>Actualizado</th></tr></thead><tbody>
-  ${L.map(c=>`<tr class="click" data-id="${c.id}" tabindex="0"><td><b>${c.ig?'@'+esc(c.ig):esc(c.nombre)}</b>${missing(c).length?' <span class="chip v">falta info</span>':''}</td><td>${esc(c.vendedor)}</td><td>${esc(c.estado)}</td><td class="n">${c.monto!==''?esc(c.monto):''}</td><td>${esc(c.prox)}</td><td class="n">${dmy(c.fechaProx)}</td><td>${alerta(c)}</td><td class="n">${c.mod?esc(dmy(c.mod.t.slice(0,10)).slice(0,5)+' '+c.mod.t.slice(11,16)):''}</td></tr>`).join('')}</tbody></table>`;
+  <table class="stack"><thead><tr><th>Semana</th><th>Cliente</th><th>Vendedor</th><th>Estado</th><th>Monto</th><th>Próxima acción</th><th>Fecha</th><th>Alerta</th><th>Actualizado</th><th></th></tr></thead><tbody>
+  ${L.map(c=>`<tr class="click" data-id="${c.id}" tabindex="0"><td>${badge(c)}</td><td><b>${c.ig?'@'+esc(c.ig):esc(c.nombre)}</b>${missing(c).length?' <span class="chip v">falta info</span>':''}</td><td>${esc(c.vendedor)}</td><td>${esc(c.estado)}</td><td class="n">${c.monto!==''?esc(c.monto):''}</td><td>${esc(c.prox)}</td><td class="n">${dmy(c.fechaProx)}</td><td>${alerta(c)}</td><td class="n">${c.mod?esc(dmy(c.mod.t.slice(0,10)).slice(0,5)+' '+c.mod.t.slice(11,16)):''}</td><td>${verBorr?`<button class="delb" data-rest="${c.id}">Recuperar</button>`:`<button class="delb" data-del="${c.id}" aria-label="Eliminar cliente">Eliminar</button>`}</td></tr>`).join('')}</tbody></table>${L.length?'':'<p class="note">No hay clientes en este filtro.</p>'}`;
   $('#q').oninput=e=>{q=e.target.value;const p=e.target.selectionStart;renderLista();const n=$('#q');n.focus();n.setSelectionRange(p,p)};
   $('#cp').onclick=async()=>{const rows=list().map(c=>['Hyenas',FULL[c.vendedor]||c.vendedor,c.ig||c.nombre,c.plan,c.monto,c.estado,dmy(c.ultPago),dmy(c.ultContacto),c.obs,c.prox,dmy(c.fechaProx)].map(v=>String(v??'').replace(/[\t\n]/g,' ')).join('\t'));
     try{await navigator.clipboard.writeText(rows.join('\n'));toast(rows.length+' filas copiadas')}catch(e){toast('El navegador no dejó copiar')}};
-  $('#main').querySelectorAll('tr.click').forEach(r=>{const go=()=>{const c=S.clientes[r.dataset.id];focusId=c.id;rescate=c.estado==='Caído';if(c.ultContacto===today()){toast('Ya se trabajó hoy');}tab='mazo';render()};r.onclick=go;r.onkeydown=e=>{if(e.key==='Enter')go()}});
+  $('#main').querySelectorAll('tr.click').forEach(r=>{const go=()=>{const c=S.clientes[r.dataset.id];focusId=c.id;rescate=c.estado==='Caído';if(revisada(c)&&!dueAgain(c)){toast('Ya revisado esta semana · lo abro igual');}tab='mazo';render()};r.onclick=e=>{if(e.target.closest('button'))return;if(verBorr)return;go()};r.onkeydown=e=>{if(e.key==='Enter')go()}});
 }
 function renderIdeas(){
   const I=Object.values(S.ideas).filter(i=>team==='all'||i.equipo===team||!i.equipo).sort((a,b)=>(a.estado==='hecha')-(b.estado==='hecha')||b.fecha.localeCompare(a.fecha));
@@ -450,7 +467,12 @@ $('#bIdea').onclick=()=>{const c=cur();if(c)openIdea(c)};
 $('#bLater').onclick=()=>{const c=cur();if(c){later=later.filter(x=>x!==c.id).concat(c.id);focusId=null;render()}};
 const tapEdit=e=>{const fb=e.target.closest('[data-f]'),nx=e.target.closest('[data-next]');if(!fb&&!nx)return false;const id=e.target.closest('.ficha')?.dataset.id;if(!id)return false;
   if(fb){editField={id,f:fb.dataset.f};editId=null}else{editId=id;editField=null}render();if(nx){const p=$('#eProx');if(p)p.focus()}return true};
-$('#main').addEventListener('click',e=>{if(e.target.id==='rescate'){rescate=!rescate;focusId=null;render();return}tapEdit(e)});
+$('#main').addEventListener('click',e=>{if(e.target.id==='rescate'){rescate=!rescate;focusId=null;render();return}
+  const d=e.target.closest('[data-del]');if(d){e.stopPropagation();if(d.dataset.sure!=='1'){d.dataset.sure='1';d.textContent='¿Seguro? Tocá de nuevo';d.classList.add('sure');setTimeout(()=>{if(d.isConnected){d.dataset.sure='';d.textContent=d.closest('tr')?'Eliminar':'Eliminar cliente';d.classList.remove('sure')}},3500);return}return delCliente(d.dataset.del)}
+  const r=e.target.closest('[data-rest]');if(r){e.stopPropagation();return restCliente(r.dataset.rest)}
+  const f=e.target.closest('[data-lf]');if(f){lf=f.dataset.lf;verBorr=false;return render()}
+  if(e.target.id==='verBorr'){verBorr=!verBorr;return render()}
+  tapEdit(e)});
 $('#main').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-f],[data-next]')){e.preventDefault();e.stopPropagation();tapEdit(e)}});
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if($('#sheet').classList.contains('on')){if(e.key==='Escape')closeSheet();return}
